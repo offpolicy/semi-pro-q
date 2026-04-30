@@ -1,0 +1,18 @@
+[
+  {
+    "id": "synth-pad-1",
+    "filename": "synth-pad-1.wav",
+    "family": "synth-pad",
+    "usefulFreqRange": [80, 12000],
+    "dynamicRange": 6,
+    "loopLengthSec": 6
+  },
+  {
+    "id": "drum-loop-1",
+    "filename": "drum-loop-1.wav",
+    "family": "drum-loop",
+    "usefulFreqRange": [40, 16000],
+    "dynamicRange": 18,
+    "loopLengthSec": 9.6
+  }
+]
