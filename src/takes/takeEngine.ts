@@ -1,35 +1,317 @@
 import type {
-  ClipMeta, CompParams, EffectId, EffectParams, EQParams, EQType, Level, Take,
+  ClipMeta, CompParams, EffectId, EffectParams, EQParams, Level, Take,
 } from '../types';
-import { generateEQDistractors } from './eqDistractors';
-import { generateCompDistractors } from './compDistractors';
 import { snapFreq } from '../lib/freq';
+import {
+  EQ_TEMPLATES, type EQTemplate, type GainSign,
+  templatesForFamily, templateDistance,
+} from './eqTemplates';
+import {
+  COMP_PRESETS, type CompPreset,
+  presetsForFamily, presetDistance,
+} from './compPresets';
 
-const EQ_GAIN_RANGE: Record<Level, [number, number]> = {
-  1: [10, 12],
-  2: [6, 8],
-  3: [3, 5],
-  4: [2, 3],
-  5: [1.5, 2.5],
+// ─────────────────────────────────────────────────────────────────────────
+// Level mechanics
+// ─────────────────────────────────────────────────────────────────────────
+//
+// Each level shifts THREE knobs at once:
+//
+//   1. `gainBias`  — where in the template's gainMag range to land. Higher
+//                    levels land at the subtle (low) end; lower levels land
+//                    at the obvious (high) end.
+//   2. `qBias`     — same idea for Q. Low levels: wide Q (broad audible
+//                    change). High levels: narrow Q (surgical, harder to
+//                    hear).
+//   3. `closeness` — how spectrally close distractors are to the correct
+//                    template (0 = far, 1 = adjacent).
+//
+// Plus, at level ≥ 4, we mandate at least one same-template-opposite-sign
+// distractor (the "did they cut or boost?" trap), if the correct template
+// allows opposite signs.
+
+type LevelKnobs = {
+  gainBias: number;        // 0 = bottom of range, 1 = top
+  qBias: number;           // 0 = wide (low Q), 1 = narrow (high Q)
+  closeness: number;       // 0 = far, 1 = nearest
+  mandateOppositeSignTrap: boolean;
 };
 
-const EQ_Q_RANGE: Record<Level, [number, number]> = {
-  1: [0.5, 1.0],
-  2: [0.7, 1.5],
-  3: [1.0, 2.5],
-  4: [1.5, 4.0],
-  5: [2.5, 6.0],
+const LEVEL_KNOBS: Record<Level, LevelKnobs> = {
+  1: { gainBias: 0.85, qBias: 0.15, closeness: 0.0,  mandateOppositeSignTrap: false },
+  2: { gainBias: 0.65, qBias: 0.35, closeness: 0.25, mandateOppositeSignTrap: false },
+  3: { gainBias: 0.50, qBias: 0.50, closeness: 0.50, mandateOppositeSignTrap: false },
+  4: { gainBias: 0.35, qBias: 0.65, closeness: 0.80, mandateOppositeSignTrap: true  },
+  5: { gainBias: 0.15, qBias: 0.85, closeness: 1.0,  mandateOppositeSignTrap: true  },
 };
 
-const ALL_EQ_TYPES: EQType[] = ['peak', 'shelf-l', 'shelf-h', 'cut-l', 'cut-h'];
+// ─────────────────────────────────────────────────────────────────────────
+// EQ sampling
+// ─────────────────────────────────────────────────────────────────────────
 
-const COMP_RATIO_RANGE: Record<Level, [number, number]> = {
-  1: [6, 10],
-  2: [4, 6],
-  3: [2.5, 4],
-  4: [1.8, 2.5],
-  5: [1.3, 1.8],
-};
+function pickEQ(template: EQTemplate, level: Level, rng: () => number, forceSign?: 1 | -1): EQParams {
+  const k = LEVEL_KNOBS[level];
+
+  // Frequency: log-uniform within the template's range, snapped to a
+  // 1/3-octave-friendly grid for clean readouts. Clamp post-snap back into
+  // the template range — the snap can push slightly outside on narrow
+  // templates whose endpoints don't sit on grid values.
+  const [fLo, fHi] = template.freqRange;
+  const f = Math.exp(Math.log(fLo) + rng() * (Math.log(fHi) - Math.log(fLo)));
+  const freq = clamp(snapFreq(f), Math.round(fLo), Math.round(fHi));
+
+  // Gain magnitude: weighted toward the "harder" end (subtler at high levels,
+  // more obvious at low levels), with small ± randomization so successive
+  // takes don't feel identical.
+  const [gLo, gHi] = template.gainMag;
+  const center = gLo + k.gainBias * (gHi - gLo);
+  const span = (gHi - gLo) * 0.25;
+  const mag = clamp(center + (rng() * 2 - 1) * span, gLo, gHi);
+
+  let sign: 1 | -1 = 1;
+  if (template.gainSign === 'none') {
+    // cut-l / cut-h: gain unused
+  } else if (forceSign) {
+    sign = forceSign;
+  } else if (template.gainSign === 'either') {
+    sign = rng() < 0.5 ? -1 : 1;
+  } else {
+    sign = template.gainSign;
+  }
+  const gain = template.gainSign === 'none' ? 0 : sign * mag;
+
+  // Q: same bias logic.
+  const [qLo, qHi] = template.qRange;
+  const qCenter = qLo + k.qBias * (qHi - qLo);
+  const qSpan = (qHi - qLo) * 0.25;
+  const q = clamp(qCenter + (rng() * 2 - 1) * qSpan, qLo, qHi);
+
+  return { type: template.type, freq, gain, q };
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Compression sampling
+// ─────────────────────────────────────────────────────────────────────────
+
+function pickComp(preset: CompPreset, level: Level, rng: () => number): CompParams {
+  const k = LEVEL_KNOBS[level];
+  // For comp, level controls position in ratio range (lower level = top of
+  // range = aggressive; higher level = bottom = subtle). Threshold, attack,
+  // release are sampled within the preset's natural range.
+  // gainBias semantics already match: level 1 = 0.85 (top of range), level 5 = 0.15 (bottom).
+  const [rLo, rHi] = preset.ratioRange;
+  const ratioCenter = rLo + k.gainBias * (rHi - rLo);
+  const ratioSpan = (rHi - rLo) * 0.25;
+  const ratio = clamp(ratioCenter + (rng() * 2 - 1) * ratioSpan, rLo, rHi);
+
+  return {
+    threshold: pickInRange(preset.thresholdRange, rng),
+    ratio,
+    attack: pickInLogRange(preset.attackRange, rng),
+    release: pickInLogRange(preset.releaseRange, rng),
+    makeup: 0,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Distractor template selection
+// ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * Pick 3 distractor templates from the candidate pool, weighted by spectral
+ * closeness to the correct template per level.
+ */
+function pickEQDistractorTemplates(
+  correct: EQTemplate,
+  pool: EQTemplate[],
+  level: Level,
+  rng: () => number,
+): { templates: EQTemplate[]; oppositeSignTrapIdx: number | null } {
+  const k = LEVEL_KNOBS[level];
+  const others = pool.filter(t => t.id !== correct.id);
+
+  const sorted = [...others].sort(
+    (a, b) => templateDistance(correct, a) - templateDistance(correct, b),
+  );
+
+  // Weight per template: closeness=0 favors far end; closeness=1 favors near.
+  const weights = sorted.map((_, i) => {
+    const rank = sorted.length === 1 ? 0 : i / (sorted.length - 1);   // 0 = nearest
+    return 1 + 4 * ((1 - k.closeness) * rank + k.closeness * (1 - rank));
+  });
+
+  const picked: EQTemplate[] = [];
+  const remaining = [...sorted];
+  const remainingWeights = [...weights];
+  while (picked.length < 3 && remaining.length > 0) {
+    const total = remainingWeights.reduce((a, b) => a + b, 0);
+    let r = rng() * total;
+    let idx = 0;
+    for (; idx < remainingWeights.length; idx++) {
+      r -= remainingWeights[idx];
+      if (r <= 0) break;
+    }
+    if (idx >= remaining.length) idx = remaining.length - 1;
+    picked.push(remaining[idx]);
+    remaining.splice(idx, 1);
+    remainingWeights.splice(idx, 1);
+  }
+  // Pad if pool was small (rare).
+  while (picked.length < 3) {
+    picked.push(sorted[0] ?? correct);
+  }
+
+  // Opposite-sign trap.
+  let oppositeSignTrapIdx: number | null = null;
+  const supportsTrap = correct.gainSign !== 'none';
+  if (k.mandateOppositeSignTrap && supportsTrap) {
+    // Replace the highest-distance pick (the most "filler" distractor).
+    let replaceIdx = 0;
+    let maxDist = -1;
+    for (let i = 0; i < picked.length; i++) {
+      const d = templateDistance(correct, picked[i]);
+      if (d > maxDist) { maxDist = d; replaceIdx = i; }
+    }
+    picked[replaceIdx] = correct;     // same template; sampled with opposite sign by caller
+    oppositeSignTrapIdx = replaceIdx;
+  }
+
+  return { templates: picked, oppositeSignTrapIdx };
+}
+
+function pickCompDistractorPresets(
+  correct: CompPreset,
+  pool: CompPreset[],
+  level: Level,
+  rng: () => number,
+): CompPreset[] {
+  const k = LEVEL_KNOBS[level];
+  const others = pool.filter(p => p.id !== correct.id);
+  const sorted = [...others].sort(
+    (a, b) => presetDistance(correct, a) - presetDistance(correct, b),
+  );
+
+  const weights = sorted.map((_, i) => {
+    const rank = sorted.length === 1 ? 0 : i / (sorted.length - 1);
+    return 1 + 4 * ((1 - k.closeness) * rank + k.closeness * (1 - rank));
+  });
+
+  const picked: CompPreset[] = [];
+  const remaining = [...sorted];
+  const remainingWeights = [...weights];
+  while (picked.length < 3 && remaining.length > 0) {
+    const total = remainingWeights.reduce((a, b) => a + b, 0);
+    let r = rng() * total;
+    let idx = 0;
+    for (; idx < remainingWeights.length; idx++) {
+      r -= remainingWeights[idx];
+      if (r <= 0) break;
+    }
+    if (idx >= remaining.length) idx = remaining.length - 1;
+    picked.push(remaining[idx]);
+    remaining.splice(idx, 1);
+    remainingWeights.splice(idx, 1);
+  }
+  while (picked.length < 3) {
+    picked.push(sorted[0] ?? correct);
+  }
+  return picked;
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Main entry
+// ─────────────────────────────────────────────────────────────────────────
+
+export function generateTake(
+  effect: EffectId,
+  level: Level,
+  clip: ClipMeta,
+  rng: () => number,
+): Take {
+  if (effect === 'eq') return generateEQTake(level, clip, rng);
+  return generateCompTake(level, clip, rng);
+}
+
+function generateEQTake(level: Level, clip: ClipMeta, rng: () => number): Take {
+  const pool = templatesForFamily(clip.family);
+  if (pool.length === 0) {
+    throw new Error(`No EQ templates apply to clip family "${clip.family}"`);
+  }
+
+  const correctTemplate = pool[Math.floor(rng() * pool.length)];
+  const correct = pickEQ(correctTemplate, level, rng);
+
+  const { templates: distTemplates, oppositeSignTrapIdx } =
+    pickEQDistractorTemplates(correctTemplate, pool, level, rng);
+
+  const correctSign: 1 | -1 = correct.gain >= 0 ? 1 : -1;
+  const distractors: EQParams[] = distTemplates.map((t, i) => {
+    if (i === oppositeSignTrapIdx) {
+      const oppositeSign: 1 | -1 = correctSign === 1 ? -1 : 1;
+      return pickEQ(t, level, rng, oppositeSign);
+    }
+    return pickEQ(t, level, rng);
+  });
+
+  for (let i = 0; i < distractors.length; i++) {
+    let tries = 0;
+    while (tooCloseEQ(correct, distractors[i]) && tries < 5) {
+      distractors[i] = i === oppositeSignTrapIdx
+        ? pickEQ(distTemplates[i], level, rng, correctSign === 1 ? -1 : 1)
+        : pickEQ(distTemplates[i], level, rng);
+      tries++;
+    }
+  }
+
+  const { shuffled, correctIndex } = shuffle4<EffectParams>(
+    [correct, distractors[0], distractors[1], distractors[2]],
+    rng,
+  );
+
+  return {
+    effect: 'eq',
+    level,
+    clipId: clip.id,
+    correct,
+    candidates: shuffled,
+    correctIndex,
+  };
+}
+
+function generateCompTake(level: Level, clip: ClipMeta, rng: () => number): Take {
+  const pool = presetsForFamily(clip.family);
+  if (pool.length === 0) {
+    throw new Error(`No compression presets apply to clip family "${clip.family}"`);
+  }
+
+  const correctPreset = pool[Math.floor(rng() * pool.length)];
+  const correct = pickComp(correctPreset, level, rng);
+
+  const distPresets = pickCompDistractorPresets(correctPreset, pool, level, rng);
+  const distractors: CompParams[] = distPresets.map(p => pickComp(p, level, rng));
+
+  const { shuffled, correctIndex } = shuffle4<EffectParams>(
+    [correct, distractors[0], distractors[1], distractors[2]],
+    rng,
+  );
+
+  return {
+    effect: 'compression',
+    level,
+    clipId: clip.id,
+    correct,
+    candidates: shuffled,
+    correctIndex,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Helpers
+// ─────────────────────────────────────────────────────────────────────────
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
 
 function pickInRange([lo, hi]: [number, number], rng: () => number): number {
   return lo + rng() * (hi - lo);
@@ -39,54 +321,17 @@ function pickInLogRange([lo, hi]: [number, number], rng: () => number): number {
   return Math.exp(Math.log(lo) + rng() * (Math.log(hi) - Math.log(lo)));
 }
 
-function pickEQType(level: Level, rng: () => number): EQType {
-  if (level <= 2 && rng() < 0.65) return 'peak';
-  return ALL_EQ_TYPES[Math.floor(rng() * ALL_EQ_TYPES.length)];
+function tooCloseEQ(a: EQParams, b: EQParams): boolean {
+  return a.type === b.type
+    && Math.abs(a.freq - b.freq) < 1
+    && Math.abs(a.gain - b.gain) < 0.5
+    && Math.abs(a.q - b.q) < 0.05;
 }
 
-function pickEQ(level: Level, clip: ClipMeta, rng: () => number): EQParams {
-  const type = pickEQType(level, rng);
-
-  const [fLo, fHi] = clip.usefulFreqRange;
-  const fLogLo = Math.log(fLo), fLogHi = Math.log(fHi);
-  const inset = level >= 4 ? 0.15 : 0;
-  const lo = Math.exp(fLogLo + (fLogHi - fLogLo) * inset);
-  const hi = Math.exp(fLogHi - (fLogHi - fLogLo) * inset);
-  const freq = snapFreq(pickInLogRange([lo, hi], rng));
-
-  let gain = 0;
-  if (type !== 'cut-l' && type !== 'cut-h') {
-    const mag = pickInRange(EQ_GAIN_RANGE[level], rng);
-    const sign = rng() < 0.5 ? -1 : 1;
-    gain = sign * mag;
-  }
-
-  const q = pickInRange(EQ_Q_RANGE[level], rng);
-
-  return { type, freq, gain, q };
-}
-
-function pickComp(level: Level, clip: ClipMeta, rng: () => number): CompParams {
-  const drMin = 6;
-  const drMax = Math.max(drMin + 4, clip.dynamicRange + 6);
-  const thresholdMag = pickInRange([drMin, drMax], rng);
-  const threshold = -thresholdMag;
-
-  const ratio = pickInRange(COMP_RATIO_RANGE[level], rng);
-
-  const attackRange: [number, number] = level >= 4 ? [0.0008, 0.05] : [0.005, 0.03];
-  const releaseRange: [number, number] = level >= 4 ? [0.02, 0.5] : [0.05, 0.2];
-
-  return {
-    threshold,
-    ratio,
-    attack: pickInLogRange(attackRange, rng),
-    release: pickInLogRange(releaseRange, rng),
-    makeup: 0,
-  };
-}
-
-function shuffle4<T>(items: [T, T, T, T], rng: () => number): { shuffled: [T, T, T, T]; correctIndex: 0 | 1 | 2 | 3 } {
+function shuffle4<T>(items: [T, T, T, T], rng: () => number): {
+  shuffled: [T, T, T, T];
+  correctIndex: 0 | 1 | 2 | 3;
+} {
   const idx = Math.floor(rng() * 4) as 0 | 1 | 2 | 3;
   const others = [items[1], items[2], items[3]];
   for (let i = others.length - 1; i > 0; i--) {
@@ -102,26 +347,6 @@ function shuffle4<T>(items: [T, T, T, T], rng: () => number): { shuffled: [T, T,
   return { shuffled: result as [T, T, T, T], correctIndex: idx };
 }
 
-export function generateTake(
-  effect: EffectId,
-  level: Level,
-  clip: ClipMeta,
-  rng: () => number,
-): Take {
-  if (effect === 'eq') {
-    const correct = pickEQ(level, clip, rng);
-    const distractors = generateEQDistractors(correct, level, clip.usefulFreqRange, rng);
-    const { shuffled, correctIndex } = shuffle4<EffectParams>(
-      [correct, distractors[0], distractors[1], distractors[2]],
-      rng,
-    );
-    return { effect, level, clipId: clip.id, correct, candidates: shuffled, correctIndex };
-  }
-  const correct = pickComp(level, clip, rng);
-  const distractors = generateCompDistractors(correct, level, rng);
-  const { shuffled, correctIndex } = shuffle4<EffectParams>(
-    [correct, distractors[0], distractors[1], distractors[2]],
-    rng,
-  );
-  return { effect, level, clipId: clip.id, correct, candidates: shuffled, correctIndex };
-}
+// Re-export for tests / consumers.
+export { EQ_TEMPLATES, COMP_PRESETS };
+export type { GainSign };
