@@ -5,6 +5,7 @@ import { AudioEngine } from '../audio/audioEngine';
 import { CurveDisplay } from '../components/CurveDisplay';
 import { AnswerTile } from '../components/AnswerTile';
 import { MetaStrip, TransportRow, StatsStrip } from '../components/';
+import { SettingsDrawer } from '../components/SettingsDrawer';
 import { useSession } from '../state/SessionContext';
 
 type Props = {
@@ -25,6 +26,7 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
   const [spectrum, setSpectrum] = useState<Float32Array | null>(null);
   const [started, setStarted] = useState(false);
   const [sampleRate, setSampleRateState] = useState<number>(44100);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const engineRef = useRef<AudioEngine | null>(null);
   const takeGenRef = useRef(0);
@@ -127,7 +129,7 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
         takeIndex={takeIndex}
         level={level}
         onHomeClick={onHome}
-        onSettingsClick={() => { /* settings drawer wired in Task 16 */ }}
+        onSettingsClick={() => setSettingsOpen(true)}
       />
 
       {!started ? (
@@ -185,6 +187,7 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
           <StatsStrip stats={stats[effect]} onReset={() => resetStats(effect)} />
         </>
       )}
+      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </main>
   );
 }
