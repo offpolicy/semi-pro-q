@@ -6,6 +6,7 @@ import { CurveDisplay } from '../components/CurveDisplay';
 import { AnswerTile } from '../components/AnswerTile';
 import { MetaStrip, TransportRow, StatsStrip } from '../components/';
 import { SettingsDrawer } from '../components/SettingsDrawer';
+import { FirstVisitPrimer } from '../components/FirstVisitPrimer';
 import { useSession } from '../state/SessionContext';
 
 type Props = {
@@ -88,6 +89,7 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
   const handlePick = useCallback((idx: number) => {
     if (!take || picked !== null) return;
     setPicked(idx);
+    try { sessionStorage.setItem('spq.primerSeen', '1'); } catch {}
     const correct = idx === take.correctIndex;
     recordTake(effect, correct);
   }, [take, picked, effect, recordTake]);
@@ -124,6 +126,7 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
 
   return (
     <main className="bg-console-950 min-h-screen text-mono-100 p-6 max-w-[1100px] mx-auto">
+      <FirstVisitPrimer />
       <MetaStrip
         effect={effect}
         takeIndex={takeIndex}
