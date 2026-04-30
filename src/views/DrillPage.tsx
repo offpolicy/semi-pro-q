@@ -24,8 +24,11 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
   const [bypassOn, setBypassOn] = useState(false);
   const [spectrum, setSpectrum] = useState<Float32Array | null>(null);
   const [started, setStarted] = useState(false);
+  const [sampleRate, setSampleRateState] = useState<number>(44100);
 
   const engineRef = useRef<AudioEngine | null>(null);
+  const takeGenRef = useRef(0);
+  const unsubSpectrumRef = useRef<(() => void) | null>(null);
 
   const ensureEngine = useCallback(() => {
     if (!engineRef.current) engineRef.current = new AudioEngine();
@@ -34,6 +37,7 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
 
   const newTake = useCallback(async () => {
     if (clips.length === 0) return;
+    const gen = ++takeGenRef.current;
     const clip = clips[Math.floor(Math.random() * clips.length)];
     const t = generateTake(effect, level, clip, Math.random);
     setTake(t);
@@ -42,9 +46,15 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
 
     const eng = ensureEngine();
     await eng.loadClip(`${clipBaseUrl}${clip.filename}`);
+    if (gen !== takeGenRef.current) return;
     eng.applyEffect(effect, t.correct);
     await eng.startLoop();
+    if (gen !== takeGenRef.current) return;
     eng.setBypass(false);
+    unsubSpectrumRef.current?.();
+    unsubSpectrumRef.current = eng.onSpectrum(bins => setSpectrum(new Float32Array(bins)));
+    const sr = eng.sampleRate;
+    if (sr !== null) setSampleRateState(sr);
   }, [clips, effect, level, clipBaseUrl, ensureEngine]);
 
   const handleStart = useCallback(async () => {
@@ -53,13 +63,9 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
   }, [newTake]);
 
   useEffect(() => {
-    const eng = engineRef.current;
-    if (!eng || !started) return;
-    return eng.onSpectrum(bins => setSpectrum(new Float32Array(bins)));
-  }, [started]);
-
-  useEffect(() => {
     return () => {
+      unsubSpectrumRef.current?.();
+      unsubSpectrumRef.current = null;
       engineRef.current?.dispose();
       engineRef.current = null;
     };
@@ -113,8 +119,6 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
     if (effect !== 'eq') return null;
     return take!.correct as EQParams;
   }, [showCurve, effect, take]);
-
-  const sampleRate = engineRef.current?.sampleRate ?? 44100;
 
   return (
     <main className="bg-console-950 min-h-screen text-mono-100 p-6 max-w-[1100px] mx-auto">
