@@ -39,7 +39,7 @@ export function AnswerTile({ effect, letter, params, state, onClick }: Props) {
       type="button"
       onClick={state === 'idle' ? onClick : undefined}
       disabled={state !== 'idle'}
-      className={`relative bg-console-850 border rounded-md p-3 transition ${stateClasses[state]}`}
+      className={`relative bg-console-850 border rounded-md p-3 transition ${stateClasses[state]}${state === 'idle' ? ' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950' : ''}`}
       aria-label={`option ${letter.toUpperCase()}`}
     >
       <span className="absolute top-1.5 left-2.5 text-[12px] text-signal-400 font-semibold tabular-nums lowercase">{letter}</span>

@@ -24,7 +24,7 @@ export function MetaStrip({ effect, takeIndex, level, onHomeClick, onSettingsCli
     <div className="flex items-baseline justify-between border-b border-console-850 pb-3.5 mb-4">
       <div className="text-[11px] tracking-[0.18em] uppercase text-mono-500">
         <button onClick={onHomeClick}
-                className="text-mono-300 hover:text-mono-100 cursor-pointer underline-offset-4 hover:underline">
+                className="text-mono-300 hover:text-mono-100 cursor-pointer underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950">
           semi-pro-q
         </button>
         <span className="mx-2">·</span>
@@ -44,7 +44,7 @@ export function MetaStrip({ effect, takeIndex, level, onHomeClick, onSettingsCli
         </span>
         <button onClick={onSettingsClick}
                 aria-label="settings"
-                className="text-mono-500 hover:text-mono-100 cursor-pointer text-[14px]">⚙</button>
+                className="text-mono-500 hover:text-mono-100 cursor-pointer text-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950">⚙</button>
       </div>
     </div>
   );

@@ -139,7 +139,7 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
         <div className="flex items-center justify-center min-h-[420px]">
           <button
             onClick={handleStart}
-            className="bg-signal-400 text-console-950 font-semibold tracking-[0.18em] uppercase text-sm px-7 py-3.5 rounded"
+            className="bg-signal-400 text-console-950 font-semibold tracking-[0.18em] uppercase text-sm px-7 py-3.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950"
           >▶ start drilling</button>
         </div>
       ) : (
@@ -215,7 +215,7 @@ function FeedbackLine({
       </span>
       <button
         onClick={onNext}
-        className="ml-auto bg-signal-400 text-console-950 font-semibold tracking-[0.16em] uppercase text-xs px-4 py-2 rounded"
+        className="ml-auto bg-signal-400 text-console-950 font-semibold tracking-[0.16em] uppercase text-xs px-4 py-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950"
       >next take →</button>
     </div>
   );

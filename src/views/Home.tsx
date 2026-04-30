@@ -39,7 +39,7 @@ export function Home({ onPick }: Props) {
               key={c.title}
               disabled={disabled}
               onClick={() => eff && onPick(eff)}
-              className={`text-left bg-console-850 border border-console-800 rounded-xl p-6
+              className={`text-left bg-console-850 border border-console-800 rounded-xl p-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950
                 ${disabled ? 'opacity-40 cursor-default' : 'hover:border-signal-400/40 hover:bg-console-800 cursor-pointer'}`}
             >
               <div className="text-mono-500 text-[12px] tracking-[0.18em] uppercase mb-2">{c.ordinal}</div>

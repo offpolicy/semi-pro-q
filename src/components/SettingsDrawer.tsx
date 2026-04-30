@@ -26,7 +26,7 @@ export function SettingsDrawer({ open, onClose }: Props) {
            className="bg-console-900 border border-console-700 rounded-xl p-7 max-w-md w-[92%]">
         <div className="flex justify-between items-baseline mb-5">
           <h2 className="text-[16px] font-semibold">settings</h2>
-          <button onClick={onClose} aria-label="close" className="text-mono-500 text-[14px]">✕</button>
+          <button onClick={onClose} aria-label="close" className="text-mono-500 text-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950">✕</button>
         </div>
 
         <div className="text-[10.5px] tracking-[0.18em] uppercase text-mono-500 mb-2">difficulty</div>
@@ -36,7 +36,7 @@ export function SettingsDrawer({ open, onClose }: Props) {
             return (
               <button key={lv}
                       onClick={() => setLevel(lv)}
-                      className={`rounded p-3 border text-center
+                      className={`rounded p-3 border text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950
                                   ${active ? 'border-signal-400 bg-console-850' : 'border-console-800 hover:border-console-700'}`}>
                 <div className="font-bold tabular-nums">{lv}</div>
                 <div className="text-[10px] text-mono-500 mt-1 truncate">{LEVEL_NAMES[lv]}</div>
