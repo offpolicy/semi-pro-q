@@ -19,6 +19,9 @@ export class AudioEngine {
   private spectrumRaf: number | null = null;
   private spectrumCb: SpectrumCb | null = null;
 
+  // Fix 2: Persist the most recently computed makeup gain so bypass-restore is exact.
+  private _makeupGain = 1;
+
   /** Lazily create the AudioContext (must be after a user gesture). */
   private ensureCtx(): AudioContext {
     if (this.ctx === null) {
@@ -28,14 +31,22 @@ export class AudioEngine {
   }
 
   async loadClip(url: string): Promise<void> {
-    this.clipUrl = url;
+    // Fix 5: Set clipUrl only after successful decode so a failed load
+    // doesn't leave stale state that masks the caller's rejected Promise.
     const ctx = this.ensureCtx();
     const res = await fetch(url);
     const arr = await res.arrayBuffer();
     this.buffer = await ctx.decodeAudioData(arr);
+    this.clipUrl = url;
   }
 
-  /** Apply an effect with parameters. Replaces any previous effect node. */
+  /** Apply an effect with parameters. Replaces any previous effect node.
+   *
+   * Order-of-calls contract (Fix 3): applyEffect may be called before startLoop
+   * (the common path: DrillPage sets parameters before the user presses Play).
+   * When effectGain/analyser are not yet created, the new effectNode is simply
+   * stored; startLoop is the single source of truth for wiring the graph.
+   */
   applyEffect(effect: EffectId, params: EffectParams): void {
     const ctx = this.ensureCtx();
     this.currentEffect = effect;
@@ -65,6 +76,8 @@ export class AudioEngine {
     }
 
     if (this.effectGain && this.analyser && this.effectNode) {
+      // Re-wire only if the graph is already live (post-startLoop).
+      // Fix 1: disconnect before re-connecting to prevent additive ghost paths.
       try { this.effectGain.disconnect(); } catch {}
       this.effectGain.connect(this.effectNode);
       this.effectNode.connect(this.analyser);
@@ -79,12 +92,16 @@ export class AudioEngine {
     if (this.currentEffect === 'eq') {
       const eq = params as EQParams;
       const rough = (eq.type === 'cut-l' || eq.type === 'cut-h') ? 0 : -eq.gain * 0.4;
-      this.effectGain.gain.value = 10 ** (rough / 20);
+      // Fix 2: persist computed linear gain so bypass-restore can use it exactly.
+      this._makeupGain = 10 ** (rough / 20);
+      this.effectGain.gain.value = this._makeupGain;
     } else {
       const cp = params as CompParams;
       const reduction = (1 - 1 / cp.ratio) * Math.abs(cp.threshold) * 0.5;
       const makeupDb = reduction;
-      this.effectGain.gain.value = 10 ** (makeupDb / 20);
+      // Fix 2: persist computed linear gain.
+      this._makeupGain = 10 ** (makeupDb / 20);
+      this.effectGain.gain.value = this._makeupGain;
     }
   }
 
@@ -96,14 +113,17 @@ export class AudioEngine {
         this.effectGain.gain.value = 0;
       } else {
         this.bypassGain.gain.value = 0;
-        // Restore the makeup gain we computed on the most recent applyEffect.
-        // Conservative fallback: 1.
-        if (this.effectGain.gain.value === 0) this.effectGain.gain.value = 1;
+        // Fix 2: restore the exact makeup gain, not a 1-if-zero fallback.
+        this.effectGain.gain.value = this._makeupGain;
       }
     }
   }
 
-  /** Start the loop. Must be called from a user-gesture handler. */
+  /** Start the loop. Must be called from a user-gesture handler.
+   *
+   * This is the single source of truth for wiring the audio graph.
+   * applyEffect stores effectNode before this runs; startLoop picks it up.
+   */
   async startLoop(): Promise<void> {
     if (!this.buffer) {
       if (this.clipUrl) await this.loadClip(this.clipUrl);
@@ -136,13 +156,19 @@ export class AudioEngine {
     }
     if (!this.effectGain) {
       this.effectGain = ctx.createGain();
-      this.effectGain.gain.value = 1;
+      this.effectGain.gain.value = this._makeupGain;
     }
 
     this.source.connect(this.bypassGain);
     this.source.connect(this.effectGain);
 
+    // Fix 1: Disconnect effectGain (and effectNode) before re-connecting on
+    // every startLoop call (e.g. via restartLoop). AudioNode.connect() is
+    // additive — skipping the disconnect multiplies signal amplitude by N
+    // after N restarts.
+    try { this.effectGain.disconnect(); } catch {}
     if (this.effectNode) {
+      try { this.effectNode.disconnect(); } catch {}
       this.effectGain.connect(this.effectNode);
       this.effectNode.connect(this.analyser);
     } else {
@@ -154,7 +180,8 @@ export class AudioEngine {
       this.effectGain.gain.value = 0;
     } else {
       this.bypassGain.gain.value = 0;
-      if (this.effectGain.gain.value === 0) this.effectGain.gain.value = 1;
+      // Fix 2: restore exact makeup gain rather than a 1-if-zero fallback.
+      this.effectGain.gain.value = this._makeupGain;
     }
 
     this.source.start();
@@ -176,11 +203,20 @@ export class AudioEngine {
     await this.startLoop();
   }
 
-  /** Subscribe to spectrum frames. Returns an unsubscribe function. */
+  /** Subscribe to spectrum frames. Returns an unsubscribe function.
+   *
+   * Bonus Fix 7: start the RAF loop on first subscriber, stop it when
+   * unsubscribed, eliminating idle 60 Hz overhead.
+   */
   onSpectrum(cb: SpectrumCb): () => void {
     this.spectrumCb = cb;
+    // Start the loop only if the graph is already live (analyser present).
+    if (this.analyser) this.startSpectrumLoop();
     return () => {
-      if (this.spectrumCb === cb) this.spectrumCb = null;
+      if (this.spectrumCb === cb) {
+        this.spectrumCb = null;
+        this.stopSpectrumLoop();
+      }
     };
   }
 
@@ -191,11 +227,15 @@ export class AudioEngine {
 
   private startSpectrumLoop(): void {
     if (!this.analyser) return;
+    // Fix 4: cancel any existing RAF before starting a new one to prevent
+    // orphaned loops that can never be stopped.
+    this.stopSpectrumLoop();
     const a = this.analyser;
     const bins = new Float32Array(a.frequencyBinCount);
     const tick = () => {
       if (!this.spectrumCb) {
-        this.spectrumRaf = requestAnimationFrame(tick);
+        // Bonus Fix 7: no subscriber — let the loop idle-stop rather than spin.
+        this.spectrumRaf = null;
         return;
       }
       a.getFloatFrequencyData(bins);
@@ -214,15 +254,29 @@ export class AudioEngine {
 
   dispose(): void {
     this.stop();
+    // Fix 6: disconnect each node before nulling; ctx.close() alone is not
+    // guaranteed to flush pending connections in all implementations.
+    if (this.effectNode) {
+      try { this.effectNode.disconnect(); } catch {}
+      this.effectNode = null;
+    }
+    if (this.effectGain) {
+      try { this.effectGain.disconnect(); } catch {}
+      this.effectGain = null;
+    }
+    if (this.bypassGain) {
+      try { this.bypassGain.disconnect(); } catch {}
+      this.bypassGain = null;
+    }
+    if (this.analyser) {
+      try { this.analyser.disconnect(); } catch {}
+      this.analyser = null;
+    }
     if (this.ctx) {
       this.ctx.close();
       this.ctx = null;
     }
     this.buffer = null;
-    this.bypassGain = null;
-    this.effectGain = null;
-    this.effectNode = null;
-    this.analyser = null;
   }
 }
 
