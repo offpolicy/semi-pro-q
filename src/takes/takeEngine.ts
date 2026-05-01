@@ -232,6 +232,8 @@ export function generateTake(
   return generateCompTake(level, clip, rng);
 }
 
+type Candidate = { params: EffectParams; name: string };
+
 function generateEQTake(level: Level, clip: ClipMeta, rng: () => number): Take {
   const pool = templatesForFamily(clip.family);
   if (pool.length === 0) {
@@ -240,40 +242,47 @@ function generateEQTake(level: Level, clip: ClipMeta, rng: () => number): Take {
 
   const correctTemplate = pool[Math.floor(rng() * pool.length)];
   const correct = pickEQ(correctTemplate, level, rng);
+  const correctName = nameForEQCandidate(correctTemplate, correct);
 
   const { templates: distTemplates, oppositeSignTrapIdx } =
     pickEQDistractorTemplates(correctTemplate, pool, level, rng);
 
   const correctSign: 1 | -1 = correct.gain >= 0 ? 1 : -1;
-  const distractors: EQParams[] = distTemplates.map((t, i) => {
+  const distractors: { params: EQParams; template: EQTemplate }[] = distTemplates.map((t, i) => {
     if (i === oppositeSignTrapIdx) {
       const oppositeSign: 1 | -1 = correctSign === 1 ? -1 : 1;
-      return pickEQ(t, level, rng, oppositeSign);
+      return { params: pickEQ(t, level, rng, oppositeSign), template: t };
     }
-    return pickEQ(t, level, rng);
+    return { params: pickEQ(t, level, rng), template: t };
   });
 
   for (let i = 0; i < distractors.length; i++) {
     let tries = 0;
-    while (tooCloseEQ(correct, distractors[i]) && tries < 5) {
-      distractors[i] = i === oppositeSignTrapIdx
+    while (tooCloseEQ(correct, distractors[i].params) && tries < 5) {
+      const params = i === oppositeSignTrapIdx
         ? pickEQ(distTemplates[i], level, rng, correctSign === 1 ? -1 : 1)
         : pickEQ(distTemplates[i], level, rng);
+      distractors[i] = { params, template: distTemplates[i] };
       tries++;
     }
   }
 
-  const { shuffled, correctIndex } = shuffle4<EffectParams>(
-    [correct, distractors[0], distractors[1], distractors[2]],
-    rng,
-  );
+  const items: [Candidate, Candidate, Candidate, Candidate] = [
+    { params: correct, name: correctName },
+    { params: distractors[0].params, name: nameForEQCandidate(distractors[0].template, distractors[0].params) },
+    { params: distractors[1].params, name: nameForEQCandidate(distractors[1].template, distractors[1].params) },
+    { params: distractors[2].params, name: nameForEQCandidate(distractors[2].template, distractors[2].params) },
+  ];
+  const { shuffled, correctIndex } = shuffle4<Candidate>(items, rng);
 
   return {
     effect: 'eq',
     level,
     clipId: clip.id,
     correct,
-    candidates: shuffled,
+    correctName,
+    candidates: shuffled.map(c => c.params),
+    candidateNames: shuffled.map(c => c.name),
     correctIndex,
   };
 }
@@ -286,23 +295,62 @@ function generateCompTake(level: Level, clip: ClipMeta, rng: () => number): Take
 
   const correctPreset = pool[Math.floor(rng() * pool.length)];
   const correct = pickComp(correctPreset, level, rng);
+  const correctName = correctPreset.name;
 
   const distPresets = pickCompDistractorPresets(correctPreset, pool, level, rng);
-  const distractors: CompParams[] = distPresets.map(p => pickComp(p, level, rng));
+  const distractors = distPresets.map(p => ({ params: pickComp(p, level, rng), name: p.name }));
 
-  const { shuffled, correctIndex } = shuffle4<EffectParams>(
-    [correct, distractors[0], distractors[1], distractors[2]],
-    rng,
-  );
+  const items: [Candidate, Candidate, Candidate, Candidate] = [
+    { params: correct, name: correctName },
+    distractors[0],
+    distractors[1],
+    distractors[2],
+  ];
+  const { shuffled, correctIndex } = shuffle4<Candidate>(items, rng);
 
   return {
     effect: 'compression',
     level,
     clipId: clip.id,
     correct,
-    candidates: shuffled,
+    correctName,
+    candidates: shuffled.map(c => c.params),
+    candidateNames: shuffled.map(c => c.name),
     correctIndex,
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Naming
+// ─────────────────────────────────────────────────────────────────────────
+//
+// EQ templates are *intent*-shaped — "presence boost" implies +gain, "boom
+// cut" implies -gain. When the take engine inserts a same-template
+// opposite-sign distractor (the level-4/5 trap), the candidate carries the
+// flipped move and needs a flipped name. We swap direction keywords; for
+// templates without a clear keyword we append a parenthetical direction.
+
+function nameForEQCandidate(template: EQTemplate, params: EQParams): string {
+  if (template.gainSign === 'none' || template.gainSign === 'either') {
+    return template.name;
+  }
+  const actualSign: 1 | -1 = params.gain >= 0 ? 1 : -1;
+  if (actualSign === template.gainSign) return template.name;
+  return flipDirectionName(template.name, actualSign);
+}
+
+function flipDirectionName(name: string, sign: 1 | -1): string {
+  const swaps: Array<[RegExp, string]> = [
+    [/\bboost\b/, 'cut'],
+    [/\bcut\b/, 'boost'],
+    [/\bscoop\b/, 'boost'],
+    [/\btame\b/, 'boost'],
+    [/\btrim\b/, 'boost'],
+  ];
+  for (const [pat, rep] of swaps) {
+    if (pat.test(name)) return name.replace(pat, rep);
+  }
+  return sign === 1 ? `${name} (boost)` : `${name} (cut)`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────

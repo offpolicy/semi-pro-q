@@ -63,7 +63,9 @@ export type Take = {
   level: Level;
   clipId: string;
   correct: EffectParams;
+  correctName: string;               // e.g. "presence boost", "drum bus glue"
   candidates: EffectParams[];        // length 4, includes `correct`
+  candidateNames: string[];          // length 4, parallel to `candidates`
   correctIndex: 0 | 1 | 2 | 3;       // position of correct in `candidates`
 };
 

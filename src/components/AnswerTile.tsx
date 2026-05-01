@@ -21,11 +21,12 @@ type Props = {
   effect: EffectId;
   letter: 'a' | 'b' | 'c' | 'd';
   params: EffectParams;
+  name?: string;
   state: 'idle' | 'selected' | 'correct' | 'wrong-pick' | 'dim';
   onClick?: () => void;
 };
 
-export function AnswerTile({ effect, letter, params, state, onClick }: Props) {
+export function AnswerTile({ effect, letter, params, name, state, onClick }: Props) {
   const stateClasses: Record<typeof state, string> = {
     idle:           'border-console-800 hover:border-signal-400/55 hover:bg-console-850/80 cursor-pointer',
     selected:       'border-signal-400/80 bg-console-850',
@@ -43,6 +44,10 @@ export function AnswerTile({ effect, letter, params, state, onClick }: Props) {
       aria-label={`option ${letter.toUpperCase()}`}
     >
       <span className="absolute top-1.5 left-2.5 text-[12px] text-signal-400 font-semibold tabular-nums lowercase">{letter}</span>
+
+      {name && (
+        <div className="text-center text-[10px] tracking-[0.18em] uppercase text-mono-200 font-semibold pt-0.5 truncate" title={name}>{name}</div>
+      )}
 
       {effect === 'eq'
         ? <EQTilePreview eq={params as EQParams} />

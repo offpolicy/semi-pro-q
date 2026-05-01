@@ -176,6 +176,7 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
                   effect={effect}
                   letter={LETTERS[i]}
                   params={c}
+                  name={level === 5 ? undefined : take.candidateNames[i]}
                   state={state}
                   onClick={() => handlePick(i)}
                 />
@@ -200,16 +201,18 @@ function FeedbackLine({
 }: { effect: EffectId; take: Take; pickedIndex: number; onNext: () => void }) {
   const correct = pickedIndex === take.correctIndex;
   const close = !correct && isClose(effect, take.candidates[pickedIndex], take.correct);
+  const correctLabel = `${take.correctName} · ${describe(effect, take.correct)}`;
+  const pickedLabel = `${take.candidateNames[pickedIndex]} · ${describe(effect, take.candidates[pickedIndex])}`;
   return (
     <div className="my-4 flex items-center gap-4">
       <span className="text-[14px]" aria-live="polite">
         {correct ? <span className="text-ok-400">✓ </span> : <span className="text-mono-300">✗ </span>}
         {correct
-          ? <span className="text-mono-100">{describe(effect, take.correct)}</span>
+          ? <span className="text-mono-100">{correctLabel}</span>
           : <span className="text-mono-300">
-              you picked {describe(effect, take.candidates[pickedIndex])}
+              you picked {pickedLabel}
               <span className="mx-2 text-mono-500">·</span>
-              actual: <span className="text-mono-100">{describe(effect, take.correct)}</span>
+              actual: <span className="text-mono-100">{correctLabel}</span>
               {close && <span className="ml-2 text-mono-500">· close</span>}
             </span>}
       </span>
