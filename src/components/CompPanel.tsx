@@ -136,6 +136,7 @@ export function CompPanel({ comp, preRmsDb, postRmsDb, className }: Props) {
             <path d={`${grPathData.d} L ${grPathData.lastX} ${yTop} L ${grPathData.firstX} ${yTop} Z`} fill="url(#cp-grFill)" />
             <path d={grPathData.d} stroke="var(--color-signal-brass-400)" strokeOpacity={0.30} strokeWidth={4} fill="none" strokeLinecap="round" strokeLinejoin="round" filter="url(#bloom-cp-main)" />
             <path d={grPathData.d} stroke="var(--color-signal-brass-300)" strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            <path d={grPathData.d} stroke="#fff5dc" strokeOpacity={0.50} strokeWidth={0.6} fill="none" strokeLinecap="round" strokeLinejoin="round" />
           </>}
 
           {/* Knee inset (top-right corner) */}
@@ -145,6 +146,8 @@ export function CompPanel({ comp, preRmsDb, postRmsDb, className }: Props) {
           <path d={kneePath} stroke="var(--color-signal-brass-400)" strokeOpacity={0.25} strokeWidth={4}
             fill="none" strokeLinecap="round" strokeLinejoin="round" filter="url(#bloom-cp-main)" />
           <path d={kneePath} stroke="var(--color-signal-brass-300)" strokeWidth={1.4}
+            fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={kneePath} stroke="#fff5dc" strokeOpacity={0.50} strokeWidth={0.5}
             fill="none" strokeLinecap="round" strokeLinejoin="round" />
           <circle cx={kx(comp.threshold)} cy={ky(comp.threshold)} r={3} fill="var(--color-signal-brass-400)" />
           <text x={inX + 8} y={inY + 14} fill="var(--color-device-rail-text)" fontSize={8}

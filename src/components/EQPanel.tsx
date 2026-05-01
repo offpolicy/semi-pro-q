@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import type { EQParams } from '../types';
 import {
   bidirectionalFillPath,
@@ -42,6 +42,8 @@ export function EQPanel({ eq, preSpectrum, postSpectrum, sampleRate, className }
   const fy = useMemo(() => dbY({ yTop, yBottom, dbSpan: DB_SPAN }), []);
   const yZero = (yTop + yBottom) / 2;
 
+  const peakBinsRef = useRef<Float32Array | null>(null);
+
   const curveData = useMemo(() => {
     if (!eq) return null;
     const pts = sampleEQCurve(eq, { xMin, xMax, fy, nSamples: 400 });
@@ -55,6 +57,21 @@ export function EQPanel({ eq, preSpectrum, postSpectrum, sampleRate, className }
 
   const preD = spectrumPath(preSpectrum, sampleRate, fx, yBottom, yTop);
   const postD = spectrumPath(postSpectrum, sampleRate, fx, yBottom, yTop);
+
+  // Peak-hold: running max of post bins with linear decay (~1.5 s @ 60 fps).
+  if (postSpectrum) {
+    if (!peakBinsRef.current || peakBinsRef.current.length !== postSpectrum.length) {
+      peakBinsRef.current = new Float32Array(postSpectrum.length);
+      peakBinsRef.current.fill(-100);
+    }
+    const peaks = peakBinsRef.current;
+    const decayDb = 0.45;  // empirical: drop 0.45 dB/frame for ~1.5 s decay from typical -18 dB
+    for (let i = 0; i < peaks.length; i++) {
+      const v = postSpectrum[i];
+      peaks[i] = v > peaks[i] ? v : peaks[i] - decayDb;
+    }
+  }
+  const peakD = spectrumStrokePath(peakBinsRef.current, sampleRate, fx, yBottom, yTop);
 
   const chips: Chip[] = eq
     ? [
@@ -132,6 +149,9 @@ export function EQPanel({ eq, preSpectrum, postSpectrum, sampleRate, className }
           {/* Post-spectrum (brighter) */}
           {postD && <path d={postD} fill="url(#eq-postFill)" />}
 
+          {/* Peak-hold trace */}
+          {peakD && <path d={peakD} stroke="var(--color-signal-cyan-300)" strokeOpacity={0.32} strokeWidth={0.7} fill="none" strokeLinecap="round" strokeLinejoin="round" />}
+
           {/* EQ curve fill */}
           {curveData?.fillD && <path d={curveData.fillD} fill="url(#eq-curveFill)" />}
 
@@ -194,6 +214,27 @@ function spectrumPath(
   if (pts.length === 0) return null;
   const path = smoothPath(pts);
   return `${path} L ${pts[pts.length - 1][0].toFixed(3)} ${yBottom.toFixed(3)} L ${pts[0][0].toFixed(3)} ${yBottom.toFixed(3)} Z`;
+}
+
+function spectrumStrokePath(
+  bins: Float32Array | null,
+  sampleRate: number,
+  fx: (hz: number) => number,
+  yBottom: number,
+  yTop: number,
+): string | null {
+  if (!bins || bins.length === 0) return null;
+  const dbCeil = 0, dbFloor = -60;
+  const pts: [number, number][] = [];
+  for (let i = 0; i < bins.length; i++) {
+    const hz = (i * sampleRate) / (2 * bins.length);
+    if (hz < 20) continue;
+    if (hz > 20000) break;
+    const t = Math.max(0, Math.min(1, (bins[i] - dbFloor) / (dbCeil - dbFloor)));
+    pts.push([fx(hz), yBottom - t * (yBottom - yTop)]);
+  }
+  if (pts.length === 0) return null;
+  return smoothPath(pts);
 }
 
 function fmtFreq(hz: number): string {

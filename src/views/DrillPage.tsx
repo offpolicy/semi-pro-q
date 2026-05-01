@@ -183,6 +183,23 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
         onSettingsClick={() => setSettingsOpen(true)}
       />
 
+      {started && (
+        <div
+          className="mb-3.5"
+          style={{
+            fontSize: 10.5,
+            letterSpacing: '0.22em',
+            textTransform: 'uppercase',
+            color: 'var(--color-paper-faint)',
+            fontWeight: 500,
+          }}
+        >
+          {picked === null
+            ? 'listening — toggle bypass to hear the move'
+            : 'reveal — A/B with the answer in front of you'}
+        </div>
+      )}
+
       {!started ? (
         <div className="flex items-center justify-center min-h-[420px]">
           <button
