@@ -8,12 +8,36 @@ type Props = {
 export function StatsStrip({ stats, onReset }: Props) {
   const accuracy = stats.taken === 0 ? 0 : Math.round((stats.correct / stats.taken) * 100);
   return (
-    <div className="flex gap-7 items-baseline border-t border-console-850 pt-3.5 text-[10.5px] tracking-[0.18em] uppercase text-mono-500 font-medium">
-      <span>session <b className="text-mono-300 ml-1.5 font-semibold tabular-nums normal-case tracking-normal text-[13px]">{stats.correct} / {stats.taken}</b></span>
-      <span>accuracy <b className="text-mono-300 ml-1.5 font-semibold tabular-nums normal-case tracking-normal text-[13px]">{accuracy}%</b></span>
-      <span>streak <b className="text-mono-300 ml-1.5 font-semibold tabular-nums normal-case tracking-normal text-[13px]">{String(stats.streak).padStart(2, '0')}</b></span>
-      <button onClick={onReset}
-              className="ml-auto text-mono-500 cursor-pointer normal-case tracking-normal text-[11px] border-b border-dotted border-console-700 hover:text-mono-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950">reset session</button>
+    <div
+      className="border-t pt-2.5 flex justify-between items-center"
+      style={{
+        borderColor: 'var(--color-ink-700)',
+        fontSize: 10,
+        letterSpacing: '0.20em',
+        textTransform: 'uppercase',
+        color: 'var(--color-paper-faint)',
+      }}
+    >
+      <div>
+        session{' '}
+        <span style={{ color: 'var(--color-paper-muted)', fontFeatureSettings: '"tnum"' }}>
+          {String(stats.correct).padStart(2, '0')}/{String(stats.taken).padStart(2, '0')}
+        </span>
+        <span style={{ margin: '0 8px' }}>·</span>
+        accuracy{' '}
+        <span style={{ color: 'var(--color-paper-muted)', fontFeatureSettings: '"tnum"' }}>{accuracy}%</span>
+        <span style={{ margin: '0 8px' }}>·</span>
+        streak{' '}
+        <span style={{ color: 'var(--color-paper-muted)', fontFeatureSettings: '"tnum"' }}>
+          {String(stats.streak).padStart(2, '0')}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={onReset}
+        className="hover:text-[var(--color-paper)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brass-400)] rounded-sm"
+        style={{ color: 'var(--color-paper-faint)' }}
+      >reset</button>
     </div>
   );
 }
