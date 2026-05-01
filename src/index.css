@@ -4,6 +4,9 @@
 @import "@fontsource/inter/500.css";
 @import "@fontsource/inter/600.css";
 @import "@fontsource/inter/700.css";
+@import "@fontsource/fraunces/400.css";
+@import "@fontsource/fraunces/400-italic.css";
+@import "@fontsource/fraunces/500.css";
 
 @theme {
   /* Console — dark room. Cool slate, not pure black. */
@@ -30,6 +33,39 @@
 
   /* Named easings. */
   --ease-settle: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ── Sister-app warm palette (page chrome) ─────────────── */
+  --color-ink-950: #07060d;
+  --color-ink-900: #0e0d18;
+  --color-ink-850: #1a1828;
+  --color-ink-800: #25223a;
+  --color-ink-700: #3a3552;
+
+  --color-brass-300: #f3d59c;
+  --color-brass-400: #e8b86a;
+  --color-brass-500: #cc9846;
+  --color-brass-600: #996f2f;
+
+  --color-paper:        #ece6d7;
+  --color-paper-muted:  #b0a999;
+  --color-paper-faint:  #807a6c;
+
+  /* ── Plugin-panel device interior (Pro-Q / Pro-C surface) */
+  --color-device-ink-A:     #0a0b0e;
+  --color-device-ink-B:     #060709;
+  --color-device-grid-major: #1d2230;
+  --color-device-grid-minor: #11141a;
+  --color-device-grid-half:  #0d1015;
+  --color-device-rail-text:  #5b6573;
+  --color-device-axis-text:  #a4adb8;
+
+  --color-signal-cyan-300:  #a8dcff;
+  --color-signal-cyan-400:  #6ec1ff;
+  --color-signal-brass-300: #f3d59c;
+  --color-signal-brass-400: #e8b86a;
+
+  /* ── Type ──────────────────────────────────────────────── */
+  --font-display: "Fraunces", "Times New Roman", serif;
 }
 
 :root {
@@ -52,6 +88,14 @@ body,
 
 body {
   margin: 0;
+  background:
+    radial-gradient(
+      ellipse 80% 60% at 50% 0%,
+      color-mix(in oklch, var(--color-brass-600) 8%, transparent) 0%,
+      transparent 60%
+    ),
+    var(--color-ink-900);
+  color: var(--color-paper);
 }
 
 ::selection {
@@ -65,4 +109,124 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+@layer components {
+  .plugin-panel {
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(110,193,255,0.05), transparent 55%),
+      linear-gradient(180deg, var(--color-device-ink-A), var(--color-device-ink-B));
+    border: 1px solid #1a1d24;
+    border-radius: 8px;
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.04),
+      inset 0 -1px 0 rgba(0,0,0,0.7),
+      0 14px 30px -16px rgba(0,0,0,0.85);
+    overflow: hidden;
+  }
+  .plugin-rail {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-bottom: 1px solid #14171c;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-device-rail-text);
+  }
+  .plugin-rail .live { color: var(--color-signal-cyan-400); }
+  .plugin-rail .live::before { content: '●'; margin-right: 5px; }
+  .plugin-rail .live.brass { color: var(--color-signal-brass-400); }
+  .plugin-canvas {
+    position: relative;
+  }
+  .plugin-canvas::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.06), transparent);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .chip-strip {
+    display: flex;
+    border-top: 1px solid #14171c;
+    background: linear-gradient(180deg, #07080a, #050608);
+  }
+  .chip-strip .chip {
+    flex: 1;
+    padding: 9px 12px;
+    border-right: 1px solid #14171c;
+    font-size: 9.5px;
+    letter-spacing: 0.20em;
+    text-transform: uppercase;
+    color: var(--color-device-rail-text);
+  }
+  .chip-strip .chip:last-child { border-right: none; }
+  .chip-strip .chip .v {
+    display: block;
+    font-size: 14px;
+    color: #e7eaef;
+    letter-spacing: 0.01em;
+    font-feature-settings: "tnum";
+    margin-top: 3px;
+    font-weight: 500;
+    text-transform: none;
+  }
+  .chip-strip .chip.dim .v { color: #2d343f; }
+
+  .tile-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 9px 14px 7px;
+    border-bottom: 1px solid #14171c;
+    background: linear-gradient(180deg, #1f1c2e, #15131f);
+  }
+  .tile-canvas {
+    position: relative;
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(110,193,255,0.04), transparent 55%),
+      linear-gradient(180deg, var(--color-device-ink-A), var(--color-device-ink-B));
+  }
+  .tile-canvas::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.06), transparent);
+    pointer-events: none;
+  }
+  .tile-canvas.brass {
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(232,184,106,0.04), transparent 55%),
+      linear-gradient(180deg, var(--color-device-ink-A), var(--color-device-ink-B));
+  }
+  .tile-chips {
+    display: flex;
+    border-top: 1px solid #14171c;
+    background: linear-gradient(180deg, #07080a, #050608);
+  }
+  .tile-chips .chip {
+    flex: 1;
+    padding: 7px 10px;
+    border-right: 1px solid #14171c;
+    font-size: 8.5px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--color-device-rail-text);
+  }
+  .tile-chips .chip:last-child { border-right: none; }
+  .tile-chips .chip .v {
+    display: block;
+    font-size: 12px;
+    color: #e7eaef;
+    font-feature-settings: "tnum";
+    margin-top: 2px;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0.01em;
+  }
+  .tile-chips .chip.dim .v { color: #2d343f; }
 }
