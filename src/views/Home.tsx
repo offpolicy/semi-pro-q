@@ -1,18 +1,14 @@
 import type { EffectId } from '../types';
 import { useSession } from '../state/SessionContext';
 
-type CardSpec = {
-  effect: EffectId | null;
-  ordinal: string;
-  title: string;
-  subtitle: string;
-};
+const ACTIVE_EFFECTS: { id: EffectId; ordinal: string; name: string; tail: string }[] = [
+  { id: 'eq',          ordinal: 'i.',  name: 'EQ',          tail: 'match the curve' },
+  { id: 'compression', ordinal: 'ii.', name: 'COMPRESSION', tail: 'match the move' },
+];
 
-const CARDS: CardSpec[] = [
-  { effect: 'eq',          ordinal: 'i.',   title: 'EQ',          subtitle: 'match the curve' },
-  { effect: 'compression', ordinal: 'ii.',  title: 'COMPRESSION', subtitle: 'match the settings' },
-  { effect: null,          ordinal: 'iii.', title: 'REVERB',      subtitle: 'coming soon' },
-  { effect: null,          ordinal: 'iv.',  title: 'SATURATION',  subtitle: 'coming soon' },
+const COMING_SOON: { ordinal: string; name: string }[] = [
+  { ordinal: 'iii.', name: 'REVERB' },
+  { ordinal: 'iv.',  name: 'SATURATION' },
 ];
 
 type Props = {
@@ -21,36 +17,65 @@ type Props = {
 
 export function Home({ onPick }: Props) {
   const { stats } = useSession();
+
   return (
-    <main className="bg-console-950 min-h-screen text-mono-100 p-8 max-w-[900px] mx-auto">
+    <main
+      className="min-h-screen p-8 max-w-[1100px] mx-auto"
+      style={{ color: 'var(--color-paper)' }}
+    >
       <header className="mb-12 mt-4">
-        <h1 className="text-[26px] font-bold tracking-tight">semi-pro-q</h1>
-        <p className="text-mono-300 mt-1.5 text-[15px]">train your engineer's ear. pick a drill.</p>
+        <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 46, lineHeight: 1.1, color: 'var(--color-paper)', margin: 0 }}>semi-pro-q</h1>
+        <p style={{ marginTop: 14, color: 'var(--color-paper-muted)', fontSize: 14, letterSpacing: '0.04em' }}>
+          train your engineer's ear. <span style={{ color: 'var(--color-paper-faint)' }}>·</span> pick a drill.
+        </p>
       </header>
 
-      <div className="grid grid-cols-2 gap-4">
-        {CARDS.map(c => {
-          const disabled = c.effect === null;
-          const eff = c.effect;
-          const s = eff ? stats[eff] : null;
-          const accuracy = s && s.taken > 0 ? `best ${Math.round((s.correct / s.taken) * 100)}%` : null;
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-[680px]">
+        {ACTIVE_EFFECTS.map(({ id, ordinal, name, tail }) => {
+          const s = stats[id];
+          const accuracy = s.taken === 0 ? null : Math.round((s.correct / s.taken) * 100);
           return (
             <button
-              key={c.title}
-              disabled={disabled}
-              onClick={() => eff && onPick(eff)}
-              className={`text-left bg-console-850 border border-console-800 rounded-xl p-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950
-                ${disabled ? 'opacity-40 cursor-default' : 'hover:border-signal-400/40 hover:bg-console-800 cursor-pointer'}`}
+              key={id}
+              type="button"
+              onClick={() => onPick(id)}
+              className="text-left rounded-lg p-5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brass-400)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-ink-900)]"
+              style={{
+                background: 'linear-gradient(180deg, var(--color-ink-850), var(--color-ink-900))',
+                border: '1px solid var(--color-ink-700)',
+                transitionDuration: '160ms',
+                transitionTimingFunction: 'var(--ease-settle)',
+              }}
+              onMouseEnter={e => (e.currentTarget.style.borderColor = 'var(--color-brass-400)')}
+              onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--color-ink-700)')}
             >
-              <div className="text-mono-500 text-[12px] tracking-[0.18em] uppercase mb-2">{c.ordinal}</div>
-              <div className="text-mono-100 text-[18px] font-bold tracking-tight">{c.title}</div>
-              <div className="text-mono-300 text-[13px] mt-0.5 italic">{c.subtitle}</div>
-              {accuracy && (
-                <div className="text-mono-500 text-[11px] tracking-[0.12em] uppercase mt-3 tabular-nums">{accuracy}</div>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 14, color: 'var(--color-brass-400)' }}>{ordinal}</div>
+              <div style={{ fontSize: 22, color: 'var(--color-paper)', marginTop: 6, letterSpacing: '0.04em' }}>{name}</div>
+              <div style={{ fontSize: 11, letterSpacing: '0.20em', textTransform: 'uppercase', color: 'var(--color-paper-muted)', marginTop: 4 }}>{tail}</div>
+              {accuracy !== null && (
+                <div style={{ fontSize: 10, letterSpacing: '0.20em', textTransform: 'uppercase', color: 'var(--color-paper-faint)', marginTop: 18, fontFeatureSettings: '"tnum"' }}>
+                  best <span style={{ color: 'var(--color-paper-muted)' }}>{accuracy}%</span>
+                </div>
               )}
             </button>
           );
         })}
+        {COMING_SOON.map(({ ordinal, name }) => (
+          <div
+            key={name}
+            aria-disabled
+            className="rounded-lg p-5 cursor-not-allowed"
+            style={{
+              background: 'var(--color-ink-900)',
+              border: '1px solid var(--color-ink-800)',
+              opacity: 0.45,
+            }}
+          >
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: 14, color: 'var(--color-paper-faint)' }}>{ordinal}</div>
+            <div style={{ fontSize: 22, color: 'var(--color-paper-muted)', marginTop: 6, letterSpacing: '0.04em' }}>{name}</div>
+            <div style={{ fontSize: 11, letterSpacing: '0.20em', textTransform: 'uppercase', color: 'var(--color-paper-faint)', marginTop: 4 }}>coming soon</div>
+          </div>
+        ))}
       </div>
     </main>
   );
