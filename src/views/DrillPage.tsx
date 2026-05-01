@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClipMeta, CompParams, EffectId, EffectParams, EQParams, Take } from '../types';
 import { generateTake } from '../takes/takeEngine';
 import { AudioEngine } from '../audio/audioEngine';
-import { CurveDisplay } from '../components/CurveDisplay';
-import { AnswerTile } from '../components/AnswerTile';
+import { EQPanel } from '../components/EQPanel';
+import { EQAnswerTile, type TileState } from '../components/EQAnswerTile';
+import { CompPanel } from '../components/CompPanel';
+import { CompAnswerTile } from '../components/CompAnswerTile';
 import { MetaStrip, TransportRow, StatsStrip } from '../components/';
 import { SettingsDrawer } from '../components/SettingsDrawer';
 import { FirstVisitPrimer } from '../components/FirstVisitPrimer';
@@ -24,14 +26,19 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
   const [take, setTake] = useState<Take | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [bypassOn, setBypassOn] = useState(false);
-  const [spectrum, setSpectrum] = useState<Float32Array | null>(null);
+  const [preSpectrum, setPreSpectrum] = useState<Float32Array | null>(null);
+  const [postSpectrum, setPostSpectrum] = useState<Float32Array | null>(null);
+  const [preRmsDb, setPreRmsDb] = useState<number | null>(null);
+  const [postRmsDb, setPostRmsDb] = useState<number | null>(null);
+  const [staticSpectrum, setStaticSpectrum] = useState<Float32Array | null>(null);
   const [started, setStarted] = useState(false);
   const [sampleRate, setSampleRateState] = useState<number>(44100);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const engineRef = useRef<AudioEngine | null>(null);
   const takeGenRef = useRef(0);
-  const unsubSpectrumRef = useRef<(() => void) | null>(null);
+  const unsubLiveRef = useRef<(() => void) | null>(null);
+  const staticPollRef = useRef<number | null>(null);
 
   const ensureEngine = useCallback(() => {
     if (!engineRef.current) engineRef.current = new AudioEngine();
@@ -41,11 +48,22 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
   const newTake = useCallback(async () => {
     if (clips.length === 0) return;
     const gen = ++takeGenRef.current;
+
+    // Clear the previous take's poll + live-data subscription BEFORE awaits,
+    // so they cannot write the previous take's data into the new take's state.
+    if (staticPollRef.current !== null) {
+      window.clearInterval(staticPollRef.current);
+      staticPollRef.current = null;
+    }
+    unsubLiveRef.current?.();
+    unsubLiveRef.current = null;
+
     const clip = clips[Math.floor(Math.random() * clips.length)];
     const t = generateTake(effect, level, clip, Math.random);
     setTake(t);
     setPicked(null);
     setBypassOn(false);
+    setStaticSpectrum(null);
 
     const eng = ensureEngine();
     await eng.loadClip(`${clipBaseUrl}${clip.filename}`);
@@ -54,10 +72,28 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
     await eng.startLoop();
     if (gen !== takeGenRef.current) return;
     eng.setBypass(false);
-    unsubSpectrumRef.current?.();
-    unsubSpectrumRef.current = eng.onSpectrum(bins => setSpectrum(new Float32Array(bins)));
+
+    unsubLiveRef.current = eng.onLiveData(d => {
+      setPreSpectrum(new Float32Array(d.preSpectrum));
+      setPostSpectrum(new Float32Array(d.postSpectrum));
+      setPreRmsDb(d.preRmsDb);
+      setPostRmsDb(d.postRmsDb);
+    });
+
     const sr = eng.sampleRate;
     if (sr !== null) setSampleRateState(sr);
+
+    // Poll the static spectrum until it becomes available (~400 ms after startLoop).
+    staticPollRef.current = window.setInterval(() => {
+      const s = engineRef.current?.getStaticSpectrum();
+      if (s) {
+        setStaticSpectrum(new Float32Array(s));
+        if (staticPollRef.current !== null) {
+          window.clearInterval(staticPollRef.current);
+          staticPollRef.current = null;
+        }
+      }
+    }, 100);
   }, [clips, effect, level, clipBaseUrl, ensureEngine]);
 
   const handleStart = useCallback(async () => {
@@ -67,8 +103,12 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
 
   useEffect(() => {
     return () => {
-      unsubSpectrumRef.current?.();
-      unsubSpectrumRef.current = null;
+      unsubLiveRef.current?.();
+      unsubLiveRef.current = null;
+      if (staticPollRef.current !== null) {
+        window.clearInterval(staticPollRef.current);
+        staticPollRef.current = null;
+      }
       engineRef.current?.dispose();
       engineRef.current = null;
     };
@@ -124,8 +164,16 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
     return take!.correct as EQParams;
   }, [showCurve, effect, take]);
 
+  const displayedComp: CompParams | null = useMemo(() => {
+    if (effect === 'compression' && take) return take.correct as CompParams;
+    return null;
+  }, [effect, take]);
+
   return (
-    <main className="bg-console-950 min-h-screen text-mono-100 p-6 max-w-[1100px] mx-auto">
+    <main
+      className="min-h-screen p-6 max-w-[1100px] mx-auto"
+      style={{ color: 'var(--color-paper)' }}
+    >
       <FirstVisitPrimer />
       <MetaStrip
         effect={effect}
@@ -139,17 +187,39 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
         <div className="flex items-center justify-center min-h-[420px]">
           <button
             onClick={handleStart}
-            className="bg-signal-400 text-console-950 font-semibold tracking-[0.18em] uppercase text-sm px-7 py-3.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950"
+            style={{
+              background: 'var(--color-brass-400)',
+              color: 'var(--color-ink-950)',
+              fontWeight: 600,
+              letterSpacing: '0.18em',
+              textTransform: 'uppercase',
+              fontSize: 14,
+              padding: '14px 28px',
+              borderRadius: 6,
+              border: 'none',
+              cursor: 'pointer',
+            }}
+            className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brass-400)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-ink-900)]"
           >▶ start drilling</button>
         </div>
       ) : (
         <>
-          <CurveDisplay
-            eq={displayedEq}
-            spectrum={spectrum}
-            sampleRate={sampleRate}
-            className="mb-4"
-          />
+          {effect === 'eq' ? (
+            <EQPanel
+              eq={displayedEq}
+              preSpectrum={preSpectrum}
+              postSpectrum={postSpectrum}
+              sampleRate={sampleRate}
+              className="mb-4"
+            />
+          ) : displayedComp && (
+            <CompPanel
+              comp={displayedComp}
+              preRmsDb={preRmsDb}
+              postRmsDb={postRmsDb}
+              className="mb-4"
+            />
+          )}
 
           <TransportRow
             bypassOn={bypassOn}
@@ -158,26 +228,46 @@ export function DrillPage({ effect, clips, clipBaseUrl, onHome }: Props) {
             audible={bypassOn ? 'source' : 'processed'}
           />
 
-          <div className="text-[10.5px] tracking-[0.22em] uppercase text-mono-300 mb-3 font-semibold">
-            which move was applied <em className="not-italic text-mono-500 font-normal mx-2">·</em> click a tile to commit
+          <div
+            className="mb-3"
+            style={{ fontSize: 10.5, letterSpacing: '0.22em', textTransform: 'uppercase', color: 'var(--color-paper-muted)', fontWeight: 500 }}
+          >
+            which move was applied
+            <em style={{ color: 'var(--color-paper-faint)', fontStyle: 'italic', fontWeight: 400, margin: '0 6px' }}>·</em>
+            click a tile to commit
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 mb-4">
             {take?.candidates.map((c, i) => {
-              let state: Parameters<typeof AnswerTile>[0]['state'] = 'idle';
+              let tileState: TileState = 'idle';
               if (picked !== null) {
-                if (i === take.correctIndex) state = 'correct';
-                else if (i === picked) state = 'wrong-pick';
-                else state = 'dim';
+                if (i === take.correctIndex) tileState = 'correct';
+                else if (i === picked) tileState = 'wrong-pick';
+                else tileState = 'dim';
+              }
+              const letter = LETTERS[i];
+              const name = level === 5 ? undefined : take.candidateNames[i];
+              if (effect === 'eq') {
+                return (
+                  <EQAnswerTile
+                    key={i}
+                    letter={letter}
+                    name={name}
+                    eq={c as EQParams}
+                    staticSpectrum={staticSpectrum}
+                    sampleRate={sampleRate}
+                    state={tileState}
+                    onClick={() => handlePick(i)}
+                  />
+                );
               }
               return (
-                <AnswerTile
+                <CompAnswerTile
                   key={i}
-                  effect={effect}
-                  letter={LETTERS[i]}
-                  params={c}
-                  name={level === 5 ? undefined : take.candidateNames[i]}
-                  state={state}
+                  letter={letter}
+                  name={name}
+                  comp={c as CompParams}
+                  state={tileState}
                   onClick={() => handlePick(i)}
                 />
               );
@@ -206,19 +296,34 @@ function FeedbackLine({
   return (
     <div className="my-4 flex items-center gap-4">
       <span className="text-[14px]" aria-live="polite">
-        {correct ? <span className="text-ok-400">✓ </span> : <span className="text-mono-300">✗ </span>}
         {correct
-          ? <span className="text-mono-100">{correctLabel}</span>
-          : <span className="text-mono-300">
+          ? <span style={{ color: 'var(--color-ok-400)' }}>✓ </span>
+          : <span style={{ color: 'var(--color-paper-muted)' }}>✗ </span>}
+        {correct
+          ? <span style={{ color: 'var(--color-paper)' }}>{correctLabel}</span>
+          : <span style={{ color: 'var(--color-paper-muted)' }}>
               you picked {pickedLabel}
-              <span className="mx-2 text-mono-500">·</span>
-              actual: <span className="text-mono-100">{correctLabel}</span>
-              {close && <span className="ml-2 text-mono-500">· close</span>}
+              <span style={{ margin: '0 8px', color: 'var(--color-paper-faint)' }}>·</span>
+              actual: <span style={{ color: 'var(--color-paper)' }}>{correctLabel}</span>
+              {close && <span style={{ marginLeft: 8, color: 'var(--color-paper-faint)' }}>· close</span>}
             </span>}
       </span>
       <button
         onClick={onNext}
-        className="ml-auto bg-signal-400 text-console-950 font-semibold tracking-[0.16em] uppercase text-xs px-4 py-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-console-950"
+        style={{
+          marginLeft: 'auto',
+          background: 'var(--color-brass-400)',
+          color: 'var(--color-ink-950)',
+          fontWeight: 600,
+          letterSpacing: '0.16em',
+          textTransform: 'uppercase',
+          fontSize: 12,
+          padding: '8px 16px',
+          borderRadius: 6,
+          border: 'none',
+          cursor: 'pointer',
+        }}
+        className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brass-400)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-ink-900)]"
       >next take →</button>
     </div>
   );
